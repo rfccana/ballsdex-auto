@@ -5,3 +5,4 @@ config.json
 state.json
 logs/
 received/
+chrome_lens_profile/

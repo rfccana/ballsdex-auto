@@ -204,7 +204,7 @@ class SetupConfigTests(unittest.TestCase):
                 channel_id=None,
                 guild_id=None,
                 bot_id=None,
-                helium_exe=None,
+                browser_exe=None,
                 test_lens=None,
             )
             with mock.patch.object(m, "CONFIG_PATH", cfg_path), mock.patch.object(
@@ -223,6 +223,73 @@ class SetupConfigTests(unittest.TestCase):
             self.assertEqual(cfg["bot_id"], m.DEFAULT_BOT_ID)
             save.assert_called_once_with(cfg)
             apply.assert_called_once_with(cfg)
+
+    def test_lens_browser_names(self) -> None:
+        self.assertEqual(
+            m.lens_browser_name(Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")),
+            "Chrome",
+        )
+        self.assertEqual(
+            m.lens_browser_name(Path(r"C:\Users\me\AppData\Local\Helium\Application\chrome.exe")),
+            "Helium",
+        )
+
+    def test_legacy_helium_config_key_is_loaded(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / "config.json"
+            cfg_path.write_text(
+                '{"channel_id": "222", "guild_id": "111", "helium_exe": "C:/Helium/chrome.exe"}',
+                encoding="utf-8",
+            )
+            with mock.patch.object(m, "CONFIG_PATH", cfg_path):
+                cfg = m.load_config()
+            self.assertEqual(cfg["lens_browser_exe"], "C:/Helium/chrome.exe")
+            self.assertEqual(cfg["channel_id"], "222")
+            self.assertEqual(cfg["guild_id"], "111")
+
+
+class LensBrowserLaunchTests(unittest.TestCase):
+    def test_chrome_launch_uses_dedicated_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "Google" / "Chrome" / "Application" / "chrome.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"")
+            profile = Path(td) / "chrome_lens_profile"
+            with mock.patch.object(m, "LENS_BROWSER_EXE", exe), mock.patch.object(
+                m, "CHROME_LENS_PROFILE_DIR", profile
+            ), mock.patch.object(
+                m, "cdp_alive", side_effect=[False, True]
+            ), mock.patch.object(m, "time") as fake_time, mock.patch.object(
+                m, "_kill_chrome_profile_processes"
+            ) as kill_profile, mock.patch.object(
+                m, "_launch_detached"
+            ) as launch:
+                fake_time.time.return_value = 0.0
+                m.ensure_lens_browser_debugging()
+            kill_profile.assert_called_once_with(profile)
+            launch_args = launch.call_args.args[0]
+            self.assertIn(f"--remote-debugging-port={m.LENS_DEBUG_PORT}", launch_args)
+            self.assertIn(f"--user-data-dir={profile}", launch_args)
+            self.assertTrue(profile.is_dir())
+
+    def test_helium_launch_keeps_existing_profile_behavior(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "Helium" / "Application" / "chrome.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"")
+            with mock.patch.object(m, "LENS_BROWSER_EXE", exe), mock.patch.object(
+                m, "cdp_alive", side_effect=[False, True]
+            ), mock.patch.object(m, "time") as fake_time, mock.patch.object(
+                m, "kill_processes_named_or_in"
+            ) as kill_helium, mock.patch.object(
+                m, "_launch_detached"
+            ) as launch:
+                fake_time.time.return_value = 0.0
+                m.ensure_lens_browser_debugging()
+            kill_helium.assert_called_once()
+            launch_args = launch.call_args.args[0]
+            self.assertIn(f"--remote-debugging-port={m.LENS_DEBUG_PORT}", launch_args)
+            self.assertFalse(any(arg.startswith("--user-data-dir=") for arg in launch_args))
 
 
 class LegacyHelperTests(unittest.TestCase):

@@ -14,7 +14,7 @@ What it does, in a loop:
      agree on the same candidate with a safe distance and margin, the name
      is returned in milliseconds.
   4. Only when the local match is uncertain (new artwork, changed art, etc.)
-     does it fall back to Helium + Google Lens, using the AI Overview / first
+     does it fall back to Chrome or Helium + Google Lens, using the AI Overview / first
      100 words of results and the old bold-text method as a last resort.
   5. Copies the name to the clipboard, returns to Discord, waits one second,
      clicks "Catch me", pastes the name into the Catch dialog, and submits it.
@@ -22,7 +22,7 @@ What it does, in a loop:
 
 Usage:
   python ddx_lens_auto.py                   # first run prompts for setup
-  python ddx_lens_auto.py --setup           # change channel/bot/Helium settings
+  python ddx_lens_auto.py --setup           # change channel/bot/browser settings
   python ddx_lens_auto.py --once            # process one spawn and exit
   python ddx_lens_auto.py --test-image IMG  # test local pHash/dHash matching
   python ddx_lens_auto.py --test-lens IMG   # test the Lens fallback step
@@ -34,14 +34,16 @@ Setup:
     * the Discord channel ID (or full channel URL)
     * the Discord server/guild ID (unless it was in the URL)
     * the BallsDex bot ID (press Enter for the default)
-    * the Helium executable path (press Enter to auto-detect)
+    * the Chrome or Helium executable path (press Enter to auto-detect)
   The answers are saved in config.json next to this script.  config.json is
   intentionally ignored by git so each user keeps their own settings.
 
 Notes:
-  * Discord (and Helium when the Lens fallback is needed) use localhost-only
+  * Discord (and Chrome/Helium when the Lens fallback is needed) use localhost-only
     CDP debugging ports. Login sessions, cookies and settings live in their
-    normal profile folders and are kept.
+    normal profile folders and are kept. Chrome uses a dedicated profile folder
+    so remote debugging works on Chrome 136+; your normal Chrome profile is not
+    touched.
   * Run with the normal Python interpreter (python.exe), not pythonw, so you
     can see the prompts and log output.
 """
@@ -98,8 +100,13 @@ BOT_ID = DEFAULT_BOT_ID
 CHANNEL_URL = ""
 
 DISCORD_DEBUG_PORT = 9222
-HELIUM_DEBUG_PORT = 9223
-HELIUM_EXE = Path("")
+LENS_DEBUG_PORT = 9223
+LENS_BROWSER_EXE = Path("")
+CHROME_LENS_PROFILE_DIR = (
+    Path(os.environ.get("LOCALAPPDATA", str(ROOT)))
+    / "BallsDexAutoCatcher"
+    / "chrome_lens_profile"
+)
 GOOGLE_URL = "https://www.google.com/?hl=en"
 
 POLL_INTERVAL = 1.0          # seconds between Discord DOM polls (1-second delay)
@@ -181,13 +188,29 @@ def parse_channel_reference(value: str) -> tuple[str, str]:
     return "", ""
 
 
-def auto_detect_helium() -> str:
-    """Find Helium from HELIUM_EXE, PATH or common install folders."""
-    env_value = os.environ.get("HELIUM_EXE", "").strip()
-    if env_value:
-        return env_value
+def lens_browser_name(exe: Optional[Path] = None) -> str:
+    """Return a friendly name for the selected Lens browser."""
+    path = str(exe if exe is not None else LENS_BROWSER_EXE).replace("\\", "/").lower()
+    if "helium" in path:
+        return "Helium"
+    if "chrome" in path or "chromium" in path:
+        return "Chrome"
+    return "browser"
 
+
+def auto_detect_lens_browser() -> str:
+    """Find Helium or Google Chrome from env vars, PATH or common install folders."""
+    for env_name in ("LENS_BROWSER_EXE", "HELIUM_EXE", "CHROME_EXE"):
+        env_value = os.environ.get(env_name, "").strip()
+        if env_value:
+            return env_value
+
+    # Helium first (the original default), then Google Chrome.
     for name in ("helium", "helium-browser", "helium.exe"):
+        found = shutil.which(name)
+        if found:
+            return found
+    for name in ("chrome", "chrome.exe", "google-chrome", "google-chrome-stable"):
         found = shutil.which(name)
         if found:
             return found
@@ -202,6 +225,20 @@ def auto_detect_helium() -> str:
             [
                 base_path / "Helium" / "Application" / "chrome.exe",
                 base_path / "Programs" / "Helium" / "Application" / "chrome.exe",
+                base_path / "imput" / "Helium" / "Application" / "chrome.exe",
+                base_path / "Programs" / "imput" / "Helium" / "Application" / "chrome.exe",
+            ]
+        )
+    for env_name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        base = os.environ.get(env_name, "").strip()
+        if not base:
+            continue
+        base_path = Path(base)
+        candidates.extend(
+            [
+                base_path / "Google" / "Chrome" / "Application" / "chrome.exe",
+                base_path / "Google" / "Chrome Beta" / "Application" / "chrome.exe",
+                base_path / "Google" / "Chrome SxS" / "Application" / "chrome.exe",
             ]
         )
     for candidate in candidates:
@@ -218,7 +255,7 @@ def load_config() -> dict[str, str]:
         "channel_id": "",
         "guild_id": "",
         "bot_id": DEFAULT_BOT_ID,
-        "helium_exe": "",
+        "lens_browser_exe": "",
     }
     if CONFIG_PATH.exists():
         try:
@@ -228,6 +265,9 @@ def load_config() -> dict[str, str]:
                     value = data.get(key)
                     if value is not None:
                         cfg[key] = str(value).strip()
+                # Backward compatibility with the old Helium-only config key.
+                if not cfg["lens_browser_exe"] and data.get("helium_exe") is not None:
+                    cfg["lens_browser_exe"] = str(data.get("helium_exe")).strip()
         except Exception as exc:
             log.warning("Could not read %s (%s); using defaults.", CONFIG_PATH.name, exc)
     if not cfg["bot_id"]:
@@ -251,7 +291,7 @@ def _prompt(label: str, default: str = "") -> str:
 
 
 def apply_config(cfg: dict[str, str]) -> None:
-    global CHANNEL_ID, GUILD_ID, BOT_ID, CHANNEL_URL, HELIUM_EXE
+    global CHANNEL_ID, GUILD_ID, BOT_ID, CHANNEL_URL, LENS_BROWSER_EXE
     CHANNEL_ID = str(cfg.get("channel_id", "")).strip()
     GUILD_ID = str(cfg.get("guild_id", "")).strip()
     BOT_ID = str(cfg.get("bot_id", "")).strip() or DEFAULT_BOT_ID
@@ -260,8 +300,12 @@ def apply_config(cfg: dict[str, str]) -> None:
         if GUILD_ID and CHANNEL_ID
         else ""
     )
-    helium = str(cfg.get("helium_exe", "")).strip() or auto_detect_helium()
-    HELIUM_EXE = Path(helium) if helium else Path("")
+    browser = str(cfg.get("lens_browser_exe", "")).strip()
+    if not browser:
+        browser = str(cfg.get("helium_exe", "")).strip()
+    if not browser:
+        browser = auto_detect_lens_browser()
+    LENS_BROWSER_EXE = Path(browser) if browser else Path("")
 
 
 def configure_from_user(
@@ -282,8 +326,9 @@ def configure_from_user(
         cfg["guild_id"] = str(args.guild_id).strip()
     if getattr(args, "bot_id", None):
         cfg["bot_id"] = str(args.bot_id).strip() or DEFAULT_BOT_ID
-    if getattr(args, "helium_exe", None):
-        cfg["helium_exe"] = str(args.helium_exe).strip()
+    browser_override = getattr(args, "browser_exe", None) or getattr(args, "helium_exe", None)
+    if browser_override:
+        cfg["lens_browser_exe"] = str(browser_override).strip()
 
     force = bool(getattr(args, "setup", False))
     if require_channel:
@@ -317,11 +362,11 @@ def configure_from_user(
                 cfg.get("bot_id") or DEFAULT_BOT_ID,
             )
 
-    if force or not cfg.get("helium_exe"):
+    if force or not cfg.get("lens_browser_exe"):
         if require_channel or getattr(args, "test_lens", None):
-            detected = auto_detect_helium()
-            cfg["helium_exe"] = _prompt(
-                "Paste in the Helium executable path (press Enter to auto-detect)",
+            detected = auto_detect_lens_browser()
+            cfg["lens_browser_exe"] = _prompt(
+                "Paste in the Chrome or Helium executable path (press Enter to auto-detect)",
                 detected,
             )
 
@@ -536,35 +581,95 @@ def ensure_discord_debugging() -> None:
     raise RuntimeError("Timed out waiting for Discord's debugging port.")
 
 
-def ensure_helium_debugging() -> None:
-    if cdp_alive(HELIUM_DEBUG_PORT):
+def _normalize_path_text(value: str) -> str:
+    return value.replace("/", "\\").lower()
+
+
+def _browser_process_predicate(target_exe: Path):
+    target = _normalize_path_text(str(target_exe))
+    target_name = Path(target).name.lower()
+    target_dir = _normalize_path_text(str(Path(target).parent))
+    target_is_helium = "helium" in target
+
+    def match(name: str, exe: str) -> bool:
+        if not exe:
+            return False
+        exe_norm = _normalize_path_text(exe)
+        if exe_norm == target:
+            return True
+        if target_dir and exe_norm.startswith(target_dir + "\\"):
+            return True
+        if target_is_helium:
+            return "helium" in exe_norm or "helium" in name
+        # Chrome: don't touch Helium's chrome.exe; only Chrome/Chromium processes.
+        if "helium" in exe_norm:
+            return False
+        return name == target_name or name == "chrome.exe"
+
+    return match
+
+
+def _kill_chrome_profile_processes(profile_dir: Path) -> None:
+    """Close only Chrome processes using our dedicated Lens profile."""
+    target = _normalize_path_text(str(LENS_BROWSER_EXE))
+    profile = _normalize_path_text(str(profile_dir))
+    predicate = _browser_process_predicate(LENS_BROWSER_EXE)
+    for proc in psutil.process_iter(["pid", "name", "exe"]):
+        name = (proc.info.get("name") or "").lower()
+        exe = proc.info.get("exe") or ""
+        if not exe or not predicate(name, exe):
+            continue
+        try:
+            cmdline = _normalize_path_text(" ".join(proc.cmdline() or []))
+        except Exception:
+            cmdline = ""
+        if profile and profile in cmdline:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+
+def ensure_lens_browser_debugging() -> None:
+    if cdp_alive(LENS_DEBUG_PORT):
         return
-    if not HELIUM_EXE.is_file():
+    if not LENS_BROWSER_EXE.is_file():
         raise RuntimeError(
-            "Helium executable not found. Run 'python ddx_lens_auto.py --setup' "
-            "and paste in the Helium executable path, or set the HELIUM_EXE "
-            "environment variable."
+            "Chrome or Helium executable not found. Run 'python ddx_lens_auto.py --setup' "
+            "and paste in the Chrome or Helium executable path, or set the "
+            "LENS_BROWSER_EXE environment variable."
         )
-    log.info("Helium is not exposing CDP; restarting it with debugging port %d", HELIUM_DEBUG_PORT)
-    kill_processes_named_or_in(lambda n, e: "\\helium\\" in e or "/helium/" in e or "helium" in Path(e).name.lower() if e else False)
-    time.sleep(2.0)
-    _launch_detached(
-        [
-            str(HELIUM_EXE),
-            f"--remote-debugging-port={HELIUM_DEBUG_PORT}",
-            "--remote-debugging-address=127.0.0.1",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "https://www.google.com/",
-        ]
+    label = lens_browser_name()
+    log.info(
+        "%s is not exposing CDP; restarting it with debugging port %d",
+        label,
+        LENS_DEBUG_PORT,
     )
+    use_chrome_profile = label == "Chrome"
+    if use_chrome_profile:
+        _kill_chrome_profile_processes(CHROME_LENS_PROFILE_DIR)
+    else:
+        kill_processes_named_or_in(_browser_process_predicate(LENS_BROWSER_EXE))
+    time.sleep(2.0)
+    launch_args = [
+        str(LENS_BROWSER_EXE),
+        f"--remote-debugging-port={LENS_DEBUG_PORT}",
+        "--remote-debugging-address=127.0.0.1",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
+    if use_chrome_profile:
+        CHROME_LENS_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        launch_args.append(f"--user-data-dir={CHROME_LENS_PROFILE_DIR}")
+    launch_args.append("https://www.google.com/")
+    _launch_detached(launch_args)
     deadline = time.time() + 40
     while time.time() < deadline:
-        if cdp_alive(HELIUM_DEBUG_PORT):
-            log.info("Helium CDP is up on port %d", HELIUM_DEBUG_PORT)
+        if cdp_alive(LENS_DEBUG_PORT):
+            log.info("%s CDP is up on port %d", label, LENS_DEBUG_PORT)
             return
         time.sleep(1.0)
-    raise RuntimeError("Timed out waiting for Helium's debugging port.")
+    raise RuntimeError(f"Timed out waiting for {label}'s debugging port.")
 
 
 def connect_browser(pw, port: int) -> Browser:
@@ -1054,8 +1159,8 @@ LENS_EXTRACT_JS = r"""
 """
 
 
-def get_helium_page(browser: Browser) -> Page:
-    """Return a usable Helium page, creating/navigating one if needed."""
+def get_lens_page(browser: Browser) -> Page:
+    """Return a usable Chrome/Helium page, creating/navigating one if needed."""
     ctx = browser.contexts[0] if browser.contexts else browser.new_context()
     for pg in ctx.pages:
         try:
@@ -1220,27 +1325,27 @@ def _lens_debug_dump(page: Page, message_id: str) -> None:
 
 
 def solve_with_lens(
-    hel_page: Page,
+    lens_page: Page,
     image_path: Path,
     countryball_index: CountryballIndex,
     tag: str = "test",
 ) -> str:
-    """Open google.com in Helium, run the Lens flow, and return the BallsDex
+    """Open google.com in the Chrome/Helium Lens browser, run the Lens flow, and return the BallsDex
     countryball name found in the full AI Overview (or first 100 words of the
     search results). Falls back to the first bolded word only if no known
     countryball name shows up at all."""
     log.info("[Lens] opening google.com ...")
     try:
-        hel_page.bring_to_front()
+        lens_page.bring_to_front()
     except Exception:
         pass
 
-    hel_page.goto(GOOGLE_URL, wait_until="domcontentloaded", timeout=30000)
+    lens_page.goto(GOOGLE_URL, wait_until="domcontentloaded", timeout=30000)
 
     # Consent screens (rare on this profile, but cheap to handle).
     for label in ("Accept all", "I agree", "Accept"):
         try:
-            btn = hel_page.get_by_role("button", name=label, exact=True)
+            btn = lens_page.get_by_role("button", name=label, exact=True)
             if btn.count() and btn.first.is_visible():
                 btn.first.click(timeout=2000)
                 time.sleep(0.6)
@@ -1250,27 +1355,27 @@ def solve_with_lens(
 
     # Wait for the search bar's Lens button ("Search by image").
     try:
-        hel_page.wait_for_selector(
+        lens_page.wait_for_selector(
             '[aria-label="Search by image"]', state="visible", timeout=15000
         )
     except PlaywrightTimeoutError:
-        _lens_debug_dump(hel_page, tag)
+        _lens_debug_dump(lens_page, tag)
         raise RuntimeError(
-            f"Google home page did not show the Lens button (url={hel_page.url})"
+            f"Google home page did not show the Lens button (url={lens_page.url})"
         )
 
     log.info("[Lens] clicking 'Search by image' on the search bar ...")
-    hel_page.locator('[aria-label="Search by image"]').first.click(timeout=5000)
+    lens_page.locator('[aria-label="Search by image"]').first.click(timeout=5000)
 
     # The Lens dialog exposes a file input (upload) and listens for paste.
     try:
-        hel_page.wait_for_selector("input[type=file]", state="attached", timeout=12000)
+        lens_page.wait_for_selector("input[type=file]", state="attached", timeout=12000)
     except PlaywrightTimeoutError:
-        _lens_debug_dump(hel_page, tag)
+        _lens_debug_dump(lens_page, tag)
         raise RuntimeError("Google Lens upload dialog did not open.")
 
     log.info("[Lens] giving image %s to Lens ...", image_path.name)
-    hel_page.locator("input[type=file]").first.set_input_files(str(image_path))
+    lens_page.locator("input[type=file]").first.set_input_files(str(image_path))
 
     # Wait for the results URL. Use evaluate() (a real protocol round-trip)
     # so Playwright keeps pumping page events while we wait.
@@ -1278,21 +1383,21 @@ def solve_with_lens(
     next_note = 0.0
     while time.time() < deadline:
         try:
-            url = hel_page.evaluate("() => location.href") or ""
+            url = lens_page.evaluate("() => location.href") or ""
         except Exception:
             url = ""
         if "google.com/sorry" in url:
-            _lens_debug_dump(hel_page, tag)
+            _lens_debug_dump(lens_page, tag)
             raise RuntimeError("Google is showing a CAPTCHA / 'unusual traffic' page.")
         if "vsrid=" in url or "udm=26" in url or "lens.google" in url:
             break
         if time.time() >= next_note:
             log.info("[Lens] waiting for results page... current url=%s", url[:100])
             next_note = time.time() + 5
-        hel_page.wait_for_timeout(500)
+        lens_page.wait_for_timeout(500)
     else:
-        _lens_debug_dump(hel_page, tag)
-        raise RuntimeError(f"Lens results page did not load (url={hel_page.url})")
+        _lens_debug_dump(lens_page, tag)
+        raise RuntimeError(f"Lens results page did not load (url={lens_page.url})")
 
     log.info(
         "[Lens] results page loaded; matching BallsDex names against AI Overview / first %d words ...",
@@ -1311,7 +1416,7 @@ def solve_with_lens(
     while time.time() < deadline:
         try:
             info = (
-                hel_page.evaluate(
+                lens_page.evaluate(
                     LENS_PAGE_JS,
                     {"words": SEARCH_WORDS, "clickMore": not clicked_more},
                 )
@@ -1390,7 +1495,7 @@ def solve_with_lens(
     else:
         # 3) Last resort: the old first-bolded-text method.
         try:
-            bold_info = hel_page.evaluate(LENS_EXTRACT_JS) or {}
+            bold_info = lens_page.evaluate(LENS_EXTRACT_JS) or {}
         except Exception:
             bold_info = {}
         bold_word = (
@@ -1407,7 +1512,7 @@ def solve_with_lens(
             )
 
     if not chosen:
-        _lens_debug_dump(hel_page, tag)
+        _lens_debug_dump(lens_page, tag)
         log.warning(
             "[Lens] could not identify a countryball. overviewFound=%s overview=%r first_words=%r",
             last_info.get("overviewFound"),
@@ -1420,7 +1525,7 @@ def solve_with_lens(
 
     # Scroll the answer into view and save evidence.
     try:
-        hel_page.evaluate(
+        lens_page.evaluate(
             """() => {
                 const h = [...document.querySelectorAll('strong, b, div, span')]
                     .find(e => (e.innerText || '').trim().toLowerCase() === 'ai overview');
@@ -1431,7 +1536,7 @@ def solve_with_lens(
     except Exception:
         pass
     try:
-        hel_page.screenshot(path=str(LOG_DIR / f"lens_{tag}_result.png"))
+        lens_page.screenshot(path=str(LOG_DIR / f"lens_{tag}_result.png"))
         evidence = [
             f"source: {source}",
             f"answer: {chosen}",
@@ -1629,10 +1734,10 @@ def process_spawn(
         else:
             if hpage is None:
                 raise RuntimeError(
-                    "Local artwork match was not confident and Helium is not "
-                    "configured for the Google Lens fallback. Run "
-                    "'python ddx_lens_auto.py --setup' and paste in the Helium "
-                    "executable path."
+                    "Local artwork match was not confident and no Chrome/Helium "
+                    "browser is configured for the Google Lens fallback. Run "
+                    "'python ddx_lens_auto.py --setup' and paste in the Chrome or "
+                    "Helium executable path."
                 )
             answer = solve_with_lens(hpage, image_path, cb_index, tag=msg_id)
             source = "lens"
@@ -1787,10 +1892,10 @@ def run(args: argparse.Namespace) -> int:
 
     tag = args.test_lens
     if tag:
-        ensure_helium_debugging()
+        ensure_lens_browser_debugging()
         with sync_playwright() as pw:
-            hb = connect_browser(pw, HELIUM_DEBUG_PORT)
-            hpage = get_helium_page(hb)
+            hb = connect_browser(pw, LENS_DEBUG_PORT)
+            hpage = get_lens_page(hb)
             try:
                 word = solve_with_lens(
                     hpage, Path(tag).resolve(), cb_index, tag="local_test"
@@ -1812,12 +1917,12 @@ def run(args: argparse.Namespace) -> int:
     log.info("Mode: %s", "DRY RUN" if args.dry_run else "LIVE")
 
     ensure_discord_debugging()
-    helium_available = HELIUM_EXE.is_file()
-    if helium_available:
-        ensure_helium_debugging()
+    lens_browser_available = LENS_BROWSER_EXE.is_file()
+    if lens_browser_available:
+        ensure_lens_browser_debugging()
     else:
         log.warning(
-            "Helium is not configured; local matching will still work, but the "
+            "Chrome/Helium is not configured; local matching will still work, but the "
             "Google Lens fallback will be unavailable. Run --setup to add it."
         )
 
@@ -1829,9 +1934,9 @@ def run(args: argparse.Namespace) -> int:
             dpage = get_discord_page(db)
             if dpage is None:
                 raise RuntimeError("No Discord page found via CDP.")
-            if helium_available:
-                hb = connect_browser(pw, HELIUM_DEBUG_PORT)
-                hpage = get_helium_page(hb)
+            if lens_browser_available:
+                hb = connect_browser(pw, LENS_DEBUG_PORT)
+                hpage = get_lens_page(hb)
             open_discord_channel(dpage)
 
             if args.once:
@@ -1931,7 +2036,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     p.add_argument(
         "--test-lens",
         metavar="IMAGE",
-        help="only run the Helium/Google Lens step on a local image and print the word",
+        help="only run the Chrome/Helium + Google Lens step on a local image and print the word",
     )
     p.add_argument(
         "--dry-run",
@@ -1946,7 +2051,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     p.add_argument(
         "--setup",
         action="store_true",
-        help="prompt for channel/guild/bot/Helium settings and save them to config.json",
+        help="prompt for channel/guild/bot/browser settings and save them to config.json",
     )
     p.add_argument(
         "--channel-id",
@@ -1964,9 +2069,11 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         help=f"BallsDex bot ID (default {DEFAULT_BOT_ID})",
     )
     p.add_argument(
+        "--browser-exe",
         "--helium-exe",
+        dest="browser_exe",
         metavar="PATH",
-        help="path to Helium chrome.exe (saved to config.json)",
+        help="path to Chrome or Helium chrome.exe (saved to config.json)",
     )
     return p.parse_args(argv)
 

@@ -10,9 +10,9 @@ messages from the BallsDex bot that contain a spawn image and an enabled
 
 - **Local artwork matching first** using 64-bit pHash + dHash fingerprints from
   the BallsDex wiki (`countryball_hashes.json`).
-- **Google Lens fallback** in Helium only when the local match is uncertain.
+- **Google Lens fallback** in Chrome or Helium only when the local match is uncertain.
 - **Interactive first-run setup** that asks you to paste in your channel ID,
-  server ID, bot ID, and Helium path.
+  server ID, bot ID, and Chrome/Helium path.
 - **1-second delay** in the main loop and before clicking **Catch me**.
 - Keeps only the newest **30** downloaded spawn images in `received/` so disk
   usage stays bounded. The wiki artwork database is never pruned.
@@ -23,7 +23,7 @@ messages from the BallsDex bot that contain a spawn image and an enabled
 
 - Windows
 - Discord desktop app
-- [Helium](https://github.com/imputnet/helium) browser (for the Lens fallback)
+- Google Chrome or [Helium](https://github.com/imputnet/helium) browser (for the Lens fallback)
 - Python 3.10+ (tested with Python 3.14)
 - Python packages from `requirements.txt`
 
@@ -35,7 +35,7 @@ cd ballsdex-auto-collection
 python -m pip install -r requirements.txt
 ```
 
-Playwright is only used to attach to the already-installed Discord and Helium
+Playwright is only used to attach to the already-installed Discord and Chrome/Helium
 browsers over CDP, so `playwright install` is not required.
 
 ## First run / setup
@@ -53,7 +53,7 @@ On the first run it will ask you to paste in your settings:
 Paste in the Discord channel ID (or full channel URL): ...
 Paste in the Discord server/guild ID: ...
 Paste in the BallsDex bot ID [999736048596816014]: ...
-Paste in the Helium executable path (press Enter to auto-detect): ...
+Paste in the Chrome or Helium executable path (press Enter to auto-detect): ...
 ```
 
 - **Channel ID:** paste the numeric channel ID, or paste the full Discord
@@ -63,10 +63,14 @@ Paste in the Helium executable path (press Enter to auto-detect): ...
 - **Server/guild ID:** paste the numeric server ID if it was not included in
   the URL.
 - **Bot ID:** press Enter to use the default BallsDex bot ID.
-- **Helium path:** press Enter to let the script look for Helium in `PATH` and
-  common install folders, or paste the full path to Helium's `chrome.exe`.
-  Helium is only needed for the Lens fallback; local matching still works
-  without it.
+- **Browser path:** press Enter to let the script look for Helium or Google
+  Chrome in `PATH` and common install folders, or paste the full path to
+  `chrome.exe` for either browser. The browser is only needed for the Lens
+  fallback; local matching still works without it.
+  - Chrome uses a dedicated profile folder at
+    `%LOCALAPPDATA%\BallsDexAutoCatcher\chrome_lens_profile`, so Chrome 136+
+    allows remote debugging without touching your normal Chrome profile.
+  - Helium keeps using its normal profile.
 
 The answers are saved to `config.json` next to the script. That file is in
 `.gitignore`, so your personal channel/server settings are not committed.
@@ -82,8 +86,10 @@ You can also pass values directly:
 ```powershell
 python ddx_lens_auto.py --channel-id "https://discord.com/channels/SERVER_ID/CHANNEL_ID"
 python ddx_lens_auto.py --channel-id CHANNEL_ID --guild-id SERVER_ID
-python ddx_lens_auto.py --bot-id BOT_ID --helium-exe "C:\Path\To\Helium\chrome.exe"
+python ddx_lens_auto.py --bot-id BOT_ID --browser-exe "C:\Program Files\Google\Chrome\Application\chrome.exe"
 ```
+
+`--helium-exe` is still accepted as an alias for `--browser-exe`.
 
 ## Run
 
@@ -106,7 +112,7 @@ python ddx_lens_auto.py --once --timeout 600
 # Test the local pHash/dHash matcher on any image
 python ddx_lens_auto.py --test-image received\some_spawn.png
 
-# Test the Helium + Google Lens fallback on any image
+# Test the Chrome/Helium + Google Lens fallback on any image
 python ddx_lens_auto.py --test-lens received\some_spawn.png
 
 # Run detection + matching but do not click/paste in Discord
@@ -141,8 +147,8 @@ Stop the loop with `Ctrl+C`.
 4. **Match locally.** The image's pHash and dHash are compared against all
    fingerprints in `countryball_hashes.json`. Both hashes must agree on the same
    name, with a safe distance and margin over the runner-up.
-5. **Fall back to Lens if needed.** If the local match is not confident, Helium
-   is used to upload the image to Google Lens. The script reads the AI Overview
+5. **Fall back to Lens if needed.** If the local match is not confident, Chrome
+   or Helium is used to upload the image to Google Lens. The script reads the AI Overview
    first, then the first 100 words of results, then uses first-bold extraction
    as a last resort.
 6. **Submit.** The answer is copied to the clipboard, Discord is focused, the
@@ -180,7 +186,13 @@ Stop the loop with `Ctrl+C`.
   `countryball_hashes.json`, and `wiki_images/`.
 - `received/` keeps the newest 30 downloaded images. `logs/` is not pruned
   beyond `auto.log`'s own rotation.
-- Restarting Discord/Helium only happens when their local CDP ports are closed.
-  This closes whatever windows/tabs those apps had open at that moment.
+- Restarting Discord/Chrome/Helium only happens when their local CDP ports are
+  closed. Discord and Helium close their open windows/tabs when restarted.
+  Chrome uses its dedicated Lens profile, so normal Chrome windows are left
+  open; only Chrome processes using the dedicated profile are closed.
+- On Chrome 136+, remote debugging requires a non-default `--user-data-dir`;
+  the script supplies one automatically. If Google asks for a sign-in or shows
+  a CAPTCHA in that profile, sign in once in the Lens Chrome window and the
+  profile will remember it.
 - This project is not affiliated with BallsDex or Discord. Use it responsibly
   and follow the rules of the server you play in.
