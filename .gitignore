@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.tmp
+config.json
+state.json
+logs/
+received/

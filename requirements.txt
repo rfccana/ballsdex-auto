@@ -1,0 +1,6 @@
+playwright>=1.50
+pillow>=10
+numpy>=1.26
+pywin32>=306
+psutil>=5.9
+requests>=2.31
