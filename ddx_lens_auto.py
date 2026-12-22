@@ -2,7 +2,7 @@
 """
 ddx_lens_auto.py
 ----------------
-BallsDex auto-catcher (Discord) with fast local artwork matching.
+BallsDex Auto - BallsDex automator / auto-catcher for Discord with fast local artwork matching.
 
 What it does, in a loop:
   1. Watches the configured Discord channel in the Discord desktop app via CDP.
@@ -333,7 +333,7 @@ def configure_from_user(
     force = bool(getattr(args, "setup", False))
     if require_channel:
         if force or not cfg.get("channel_id"):
-            print("\n=== BallsDex Auto Catcher setup ===")
+            print("\n=== BallsDex Auto setup ===")
             raw = _prompt(
                 "Paste in the Discord channel ID (or full channel URL)",
                 cfg.get("channel_id", ""),
