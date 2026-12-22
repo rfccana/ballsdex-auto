@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://rfccana.github.io/ballsdex-auto/sitemap.xml

@@ -1,19 +1,27 @@
-# BallsDex Auto — BallsDex Automator & Auto Catcher for Discord
+# BallsDex Auto: BallsDex Automator and Auto Catcher for Discord
 
-**BallsDex Auto** is a free, open-source **BallsDex automator** and **BallsDex auto catcher** for the Discord desktop app. It watches a BallsDex channel, detects new countryball spawns, identifies the countryball with local pHash/dHash artwork matching, and automatically submits the correct name.
+[Project page](https://rfccana.github.io/ballsdex-auto/) | [GitHub repository](https://github.com/rfccana/ballsdex-auto) | [Release v1.0.0](https://github.com/rfccana/ballsdex-auto/releases/tag/v1.0.0)
 
-If you searched for **BallsDex auto**, **BallsDex automator**, **BallsDex autocatcher**, **BallsDex auto catch**, **BallsDex auto collection**, or **BallsDex bot automation**, this is the project.
+**BallsDex Auto** is a free, open-source **BallsDex automator** and **BallsDex auto catcher** for the Discord desktop app. It watches a BallsDex channel, detects new countryball spawns, identifies the countryball with local pHash/dHash artwork matching, and submits the correct name automatically. If the local match is uncertain, it falls back to Google Lens in Chrome or Helium.
+
+## BallsDex Auto at a glance
+
+- **363** BallsDex countryball artworks indexed in `countryball_hashes.json`.
+- **64-bit pHash + 64-bit dHash** fingerprints, plus a colour-grid check, for local matching.
+- **1-second** Discord polling interval and a **1-second** wait before clicking **Catch me**.
+- **30** newest downloaded spawn images kept in `received/`.
+- **26** offline tests covering setup, browser launch, matching, and cleanup.
 
 ## Features
 
-- **BallsDex auto catching** — detects spawn messages with an enabled **Catch me** button and submits the answer automatically.
-- **Local artwork matching first** — compares the spawn image against 64-bit pHash + dHash fingerprints from the BallsDex wiki (`countryball_hashes.json`). Local matches take milliseconds.
-- **Google Lens fallback** — if the local match is not confident, it uses Chrome or Helium to search with Google Lens. The script reads the AI Overview, then the first 100 words of results, then falls back to first-bold extraction.
-- **Chrome and Helium support** — works with either Chromium-based browser for the Lens fallback.
-- **Interactive first-run setup** — asks you to paste in your Discord channel ID, server ID, bot ID, and Chrome/Helium path.
-- **1-second delay** — polls Discord once per second and waits one second before clicking **Catch me**.
-- **Automatic cleanup** — keeps only the newest 30 downloaded spawn images in `received/`.
-- **No Discord token or self-bot API** — drives the normal Discord desktop UI through Chromium DevTools Protocol (CDP).
+- **BallsDex auto catching:** detects spawn messages with an enabled **Catch me** button and submits the answer automatically.
+- **Local artwork matching first:** compares the spawn image against 64-bit pHash and dHash fingerprints from the BallsDex wiki. Local matches take milliseconds.
+- **Google Lens fallback:** if the local match is not confident, the script uses Chrome or Helium to search with Google Lens. It reads the AI Overview first, then the first 100 words of results, then falls back to first-bold extraction.
+- **Chrome and Helium support:** works with either Chromium-based browser for the Lens fallback.
+- **Interactive first-run setup:** asks you to paste in your Discord channel ID, server/guild ID, bot ID, and Chrome/Helium path.
+- **1-second delay:** polls Discord once per second and waits one second before clicking **Catch me**.
+- **Automatic cleanup:** keeps only the newest 30 downloaded spawn images in `received/`.
+- **No Discord token or self-bot API:** drives the normal Discord desktop UI through Chromium DevTools Protocol (CDP).
 
 ## Requirements
 
@@ -33,7 +41,7 @@ python -m pip install -r requirements.txt
 
 Playwright is only used to attach to the already-installed Discord and Chrome/Helium browsers over CDP, so `playwright install` is not required.
 
-## First run / setup
+## First run and setup
 
 Run the script from a terminal:
 
@@ -41,7 +49,7 @@ Run the script from a terminal:
 python ddx_lens_auto.py
 ```
 
-On the first run it will ask you to paste in your settings:
+On the first run it asks for your settings:
 
 ```text
 === BallsDex Auto setup ===
@@ -124,8 +132,8 @@ Stop the loop with `Ctrl+C`.
    - the author is the configured BallsDex bot ID,
    - it contains a fully loaded real `/attachments/` image, and
    - it has an enabled **Catch me** button.
-3. **Download and validate the image.** The image is saved to `received/` and validated with Pillow. Invalid/partial downloads are retried on later polls.
-4. **Match locally.** The image's pHash and dHash are compared against all fingerprints in `countryball_hashes.json`. Both hashes must agree on the same name, with a safe distance and margin over the runner-up.
+3. **Download and validate the image.** The image is saved to `received/` and validated with Pillow. Invalid or partial downloads are retried on later polls.
+4. **Match locally.** The image's pHash and dHash are compared against all 363 fingerprints in `countryball_hashes.json`. Both hashes must agree on the same name, with a safe distance and margin over the runner-up. The current thresholds are pHash distance <= 14, dHash distance <= 8, and a minimum margin of 4.
 5. **Fall back to Lens if needed.** If the local match is not confident, Chrome or Helium is used to upload the image to Google Lens. The script reads the AI Overview first, then the first 100 words of results, then uses first-bold extraction as a last resort.
 6. **Submit.** The answer is copied to the clipboard, Discord is focused, the script waits one second, clicks **Catch me**, pastes the answer into the **Catch this countryball!** dialog, and submits it.
 7. **Clean up old downloads.** After each spawn, `received/` is pruned to the newest 30 images. `wiki_images/`, `countryball_hashes.json`, and `countryball_names.json` are kept as the local matching database.
@@ -134,9 +142,9 @@ Stop the loop with `Ctrl+C`.
 
 ### What is BallsDex Auto?
 
-BallsDex Auto is an open-source Python **BallsDex automator** that watches a Discord channel for BallsDex spawns, identifies the countryball from its artwork, and catches it automatically.
+BallsDex Auto is an open-source Python **BallsDex automator** that watches a Discord channel for BallsDex spawns, identifies the countryball from its artwork, and catches it automatically. It uses local pHash and dHash artwork matching first, then falls back to Google Lens when the local match is uncertain.
 
-### Is this a BallsDex auto catcher or BallsDex automator?
+### Is BallsDex Auto a BallsDex auto catcher or BallsDex automator?
 
 Both. It is a **BallsDex auto catcher** for spawn messages and a **BallsDex automator** for the full catch flow: detection, image download, local matching, Lens fallback, and answer submission.
 
@@ -144,7 +152,7 @@ Both. It is a **BallsDex auto catcher** for spawn messages and a **BallsDex auto
 
 Yes. The Google Lens fallback works with **Google Chrome or Helium**. Chrome uses a dedicated profile folder so remote debugging works on Chrome 136+ without affecting your normal Chrome profile.
 
-### Does it use local image matching or Google Lens?
+### Does BallsDex Auto use local matching or Google Lens?
 
 It uses **local pHash/dHash artwork matching first** because it is fast and reliable. Google Lens is only a fallback when the local match is uncertain, such as for new or changed artwork.
 
@@ -154,27 +162,24 @@ No. It only submits the countryball name into the BallsDex **Catch** dialog. It 
 
 ### Is BallsDex Auto free?
 
-Yes. The project is open source on GitHub.
+Yes. BallsDex Auto is free and open source on GitHub, with 26 offline tests included in the repository.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
-| `ddx_lens_auto.py` | Main BallsDex auto catcher / automator script (run this) |
+| `ddx_lens_auto.py` | Main BallsDex auto catcher and automator script (run this) |
 | `image_match.py` | pHash/dHash fingerprinting and local artwork matching |
 | `update_countryballs.py` | Scrapes the BallsDex wiki and rebuilds the local data |
 | `countryball_names.json` | BallsDex countryball names |
-| `countryball_hashes.json` | pHash/dHash/colour fingerprints for the wiki spawn artworks |
-| `wiki_images/` | Cached wiki spawn artwork used to build/verify the fingerprint index |
-| `test_ddx_lens_auto.py` | Offline unit tests |
+| `countryball_hashes.json` | pHash/dHash/colour fingerprints for the 363 wiki spawn artworks |
+| `wiki_images/` | Cached wiki spawn artwork used to build and verify the fingerprint index |
+| `test_ddx_lens_auto.py` | 26 offline unit tests |
 | `requirements.txt` | Python dependencies |
 | `run.bat` | Windows launcher |
 | `config.example.json` | Example `config.json` |
 | `config.json` | Your local setup values (created on first run; ignored by git) |
-
-## Related searches
-
-BallsDex auto, BallsDex automator, BallsDex auto catcher, BallsDex autocatcher, BallsDex auto catch, BallsDex auto collection, BallsDex automation, BallsDex Python script, BallsDex Discord automation, BallsDex countryball catcher, BallsDex image matching.
+| `docs/` | Project landing page published with GitHub Pages |
 
 ## Notes and limitations
 

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="BallsDex Auto icon">
+  <defs>
+    <radialGradient id="g" cx="35%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#9af5d8"/>
+      <stop offset="0.55" stop-color="#35b894"/>
+      <stop offset="1" stop-color="#0d4c3d"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#08101d"/>
+  <circle cx="32" cy="32" r="21" fill="url(#g)" stroke="#d8fff3" stroke-width="2"/>
+  <path d="M13 32c10-7 28-7 38 0" fill="none" stroke="#effffb" stroke-width="3" stroke-linecap="round"/>
+  <path d="M22 22c4 7 4 13 0 20M42 22c-4 7-4 13 0 20" fill="none" stroke="#d8fff3" stroke-width="2.2" stroke-linecap="round"/>
+</svg>
